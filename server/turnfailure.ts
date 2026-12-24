@@ -284,9 +284,7 @@ export function retryAfterMs(header: string | null | undefined, now = Date.now()
 
 /** An API's error status. A 429 is a pause, never an hour-long quota, unless its body says the credits or the budget are gone. */
 export function httpFailure(status: number, body: string, retryAfter?: number): TurnFailure {
-  // In a 429 body, 402 can be a token count. Keep explicit payment errors from an upstream provider.
-  const quota = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_WORDS.test(body)
-    || /\bbudget\b|\bcredits?\b|\bHTTP 402\b|\b402 Payment Required\b/i.test(body);
+  const quota = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_WORDS.test(body) || /\bbudget\b|\bcredits?\b/i.test(body);
   const kind: FailureKind =
     status === 401 || status === 403 ? 'auth'
     : status === 402 ? 'quota'
