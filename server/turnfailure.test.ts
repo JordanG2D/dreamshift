@@ -74,6 +74,7 @@ test('failureFromText: the known words only, everything else unknown', () => {
   assert.equal(kind('OpenAI Codex is not signed in for Sam. Sign in with ChatGPT once'), 'auth');
   assert.equal(kind('Your workspace is out of credits. Ask your workspace owner to refill in order to continue.'), 'quota');
   assert.equal(kind("You've hit your session limit · resets 3pm"), 'quota');
+  assert.equal(kind('HTTP 402'), 'quota');
   assert.equal(kind('402 Insufficient credits. Add more using https://openrouter.ai/settings/credits'), 'quota');
   assert.equal(kind('You exceeded your current quota, please check your plan and billing details.'), 'quota', 'OpenAI without credits');
   assert.equal(kind('Claude Code process exited with code 1'), 'unknown', 'a bare crash names no cause');
@@ -177,11 +178,24 @@ test('structured signals that replaced word patterns give the same kind', () => 
   assert.equal(acpFailure({ message: 'Internal error: Configuration value not found: GOOSE_TEMPERATURE', code: -32603 }).kind, 'unknown');
 });
 
+test('own loop: a token count of 402 in a 429 response preserves the retry', () => {
+  for (const tokens of [401, 402, 403]) {
+    const body = JSON.stringify({ error: { message: `Tokens per min: Limit 10000, Used 9800, Requested ${tokens}.`, code: 'rate_limit_exceeded' } });
+    const failure = httpFailure(429, body, 75_000);
+    assert.equal(failure.kind, 'transient', body);
+    assert.equal(failure.retryAfterMs, 75_000);
+    assert.equal(retryDelay(failure, body, 1, 3), 75);
+    assert.equal(failurePolicy(failure.kind).move, 'after-retries');
+  }
+});
+
 test('own loop: the HTTP status, a 429 a pause unless its body says the credits or the budget are gone', () => {
   const kind = (status: number, body = '{"error":{"message":"x"}}') => httpFailure(status, body).kind;
   assert.equal(kind(401), 'auth');
   assert.equal(kind(403), 'auth');
   assert.equal(kind(402), 'quota');
+  assert.equal(kind(429, 'Upstream HTTP 402'), 'quota');
+  assert.equal(kind(429, '402 Payment Required'), 'quota');
   assert.equal(kind(429, '{"error":{"message":"Rate limit exceeded: too many requests per minute"}}'), 'transient');
   assert.equal(kind(429, '{"error":{"message":"Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day"}}'), 'quota');
   assert.equal(kind(429, 'Your monthly budget is used up'), 'quota');
